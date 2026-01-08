@@ -26,7 +26,18 @@ import {
   createRalphLoopHook,
   createAutoSlashCommandHook,
   createEditErrorRecoveryHook,
+  createOpenMemoryContextInjectorHook,
+  createOpenMemoryKeywordDetectorHook,
 } from "./hooks";
+import {
+  createOpenMemoryClient,
+  getMemoryTags,
+  createOpenMemorySummarySaver,
+  type OpenMemoryClient,
+  type MemoryTags,
+  type OpenMemorySummarySaver,
+} from "./features/openmemory";
+import { createOpenMemoryTool } from "./tools/openmemory";
 import {
   contextCollector,
   createContextInjectorHook,
@@ -77,6 +88,34 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
 
   const modelCacheState = createModelCacheState();
 
+  // Initialize OpenMemory early so summary saver can be wired into compaction hooks
+  const openmemoryConfig = pluginConfig.openmemory;
+  const openmemoryEnabled = openmemoryConfig?.enabled ?? false;
+
+  let openmemoryClient: OpenMemoryClient | null = null;
+  let openmemoryTags: MemoryTags | null = null;
+  let openmemorySummarySaver: OpenMemorySummarySaver | null = null;
+
+  if (openmemoryEnabled && openmemoryConfig) {
+    openmemoryClient = createOpenMemoryClient(openmemoryConfig);
+    openmemoryTags = getMemoryTags(ctx.directory);
+
+    if (isHookEnabled("openmemory-compaction") && openmemoryConfig.compaction?.enabled !== false) {
+      openmemorySummarySaver = createOpenMemorySummarySaver(ctx, {
+        client: openmemoryClient,
+        tags: openmemoryTags,
+        saveSessionSummary: openmemoryConfig.compaction?.saveSessionSummary,
+        summarizeOnIdle: openmemoryConfig.compaction?.summarizeOnIdle,
+        summaryModel: openmemoryConfig.compaction?.summaryModel,
+        minExchangesForSummary: openmemoryConfig.compaction?.minExchangesForSummary,
+        idleDebounceMs: openmemoryConfig.compaction?.idleDebounceMs,
+        tier1ToolCalls: openmemoryConfig.compaction?.tier1ToolCalls,
+        tier2ToolCalls: openmemoryConfig.compaction?.tier2ToolCalls,
+        dedupWindowMs: openmemoryConfig.compaction?.dedupWindowMs,
+      });
+    }
+  }
+
   const contextWindowMonitor = isHookEnabled("context-window-monitor")
     ? createContextWindowMonitorHook(ctx)
     : null;
@@ -124,21 +163,38 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
     disabledHooks: (pluginConfig.claude_code?.hooks ?? true) ? undefined : true,
     keywordDetectorDisabled: !isHookEnabled("keyword-detector"),
   });
+  const compactionContextInjector = isHookEnabled("compaction-context-injector")
+    ? createCompactionContextInjector()
+    : undefined;
+
+  const createCombinedBeforeSummarizeCallback = () => {
+    if (!compactionContextInjector && !openmemorySummarySaver) return undefined;
+    return async (sessionIDOrCtx: string | { sessionID: string }) => {
+      const sessionID = typeof sessionIDOrCtx === "string" ? sessionIDOrCtx : sessionIDOrCtx.sessionID;
+      if (compactionContextInjector) {
+        await compactionContextInjector({ sessionID, providerID: "", modelID: "", usageRatio: 0, directory: ctx.directory });
+      }
+      if (openmemorySummarySaver) {
+        openmemorySummarySaver.markSessionForSummary(sessionID);
+      }
+    };
+  };
+
+  const combinedBeforeSummarize = createCombinedBeforeSummarizeCallback();
+
   const anthropicContextWindowLimitRecovery = isHookEnabled(
     "anthropic-context-window-limit-recovery"
   )
     ? createAnthropicContextWindowLimitRecoveryHook(ctx, {
         experimental: pluginConfig.experimental,
         dcpForCompaction: pluginConfig.experimental?.dcp_for_compaction,
+        onBeforeSummarize: combinedBeforeSummarize ? (sessionID) => combinedBeforeSummarize(sessionID) : undefined,
       })
     : null;
-  const compactionContextInjector = isHookEnabled("compaction-context-injector")
-    ? createCompactionContextInjector()
-    : undefined;
   const preemptiveCompaction = isHookEnabled("preemptive-compaction")
     ? createPreemptiveCompactionHook(ctx, {
         experimental: pluginConfig.experimental,
-        onBeforeSummarize: compactionContextInjector,
+        onBeforeSummarize: combinedBeforeSummarize,
         getModelLimit: (providerID, modelID) =>
           getModelLimit(modelCacheState, providerID, modelID),
       })
@@ -185,6 +241,36 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
   const editErrorRecovery = isHookEnabled("edit-error-recovery")
     ? createEditErrorRecoveryHook(ctx)
     : null;
+
+  let openmemoryContextInjector: ReturnType<typeof createOpenMemoryContextInjectorHook> | null = null;
+  let openmemoryKeywordDetector: ReturnType<typeof createOpenMemoryKeywordDetectorHook> | null = null;
+
+  if (openmemoryEnabled && openmemoryConfig && openmemoryClient && openmemoryTags) {
+    if (isHookEnabled("openmemory-context-injector")) {
+      openmemoryContextInjector = createOpenMemoryContextInjectorHook(ctx, {
+        client: openmemoryClient,
+        tags: openmemoryTags,
+        enabled: openmemoryConfig.injection?.enabled,
+        mode: openmemoryConfig.injection?.mode,
+        maxUserMemories: openmemoryConfig.injection?.maxUserMemories,
+        maxProjectMemories: openmemoryConfig.injection?.maxProjectMemories,
+      });
+    }
+
+    if (isHookEnabled("openmemory-keyword-detector") && openmemoryConfig.keywords?.enabled !== false) {
+      openmemoryKeywordDetector = createOpenMemoryKeywordDetectorHook(
+        openmemoryConfig.keywords?.customPatterns
+      );
+    }
+
+    log("[openmemory] Integration enabled", {
+      tier: openmemoryConfig.tier ?? "hybrid",
+      embeddings: openmemoryConfig.embeddings?.provider ?? "openai",
+      contextInjector: !!openmemoryContextInjector,
+      keywordDetector: !!openmemoryKeywordDetector,
+      summarySaver: !!openmemorySummarySaver,
+    });
+  }
 
   const backgroundManager = new BackgroundManager(ctx);
 
@@ -277,11 +363,16 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
       skill_mcp: skillMcpTool,
       slashcommand: slashcommandTool,
       interactive_bash,
+      ...(openmemoryClient && openmemoryTags
+        ? { openmemory: createOpenMemoryTool(openmemoryClient, openmemoryTags) }
+        : {}),
     },
 
     "chat.message": async (input, output) => {
       await claudeCodeHooks["chat.message"]?.(input, output);
       await keywordDetector?.["chat.message"]?.(input, output);
+      await openmemoryContextInjector?.["chat.message"]?.(input, output);
+      await openmemoryKeywordDetector?.["chat.message"]?.(input, output);
       await contextInjector["chat.message"]?.(input, output);
       await autoSlashCommand?.["chat.message"]?.(input, output);
 
@@ -373,6 +464,8 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
       await agentUsageReminder?.event(input);
       await interactiveBashSession?.event(input);
       await ralphLoop?.event(input);
+      await openmemoryContextInjector?.event(input);
+      await openmemorySummarySaver?.handleEvent(input.event);
 
       const { event } = input;
       const props = event.properties as Record<string, unknown> | undefined;
@@ -488,6 +581,10 @@ const OhMyOpenCodePlugin: Plugin = async (ctx) => {
       await agentUsageReminder?.["tool.execute.after"](input, output);
       await interactiveBashSession?.["tool.execute.after"](input, output);
       await editErrorRecovery?.["tool.execute.after"](input, output);
+
+      if (openmemorySummarySaver && input.sessionID) {
+        openmemorySummarySaver.handleToolCall(input.sessionID).catch(() => {});
+      }
     },
   };
 };

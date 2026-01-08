@@ -75,6 +75,9 @@ export const HookNameSchema = z.enum([
   "claude-code-hooks",
   "auto-slash-command",
   "edit-error-recovery",
+  "openmemory-context-injector",
+  "openmemory-keyword-detector",
+  "openmemory-compaction",
 ])
 
 export const BuiltinCommandNameSchema = z.enum([
@@ -243,6 +246,76 @@ export const NotificationConfigSchema = z.object({
   force_enable: z.boolean().optional(),
 })
 
+// OpenMemory Configuration
+export const OpenMemoryEmbeddingsConfigSchema = z.object({
+  /** Embedding provider: openai, gemini, ollama, or synthetic (default: openai) */
+  provider: z.enum(["openai", "gemini", "ollama", "synthetic"]).optional(),
+  /** OpenAI API key (uses OPENAI_API_KEY env var if not set) */
+  openaiApiKey: z.string().optional(),
+  /** Gemini API key (uses GEMINI_API_KEY env var if not set) */
+  geminiApiKey: z.string().optional(),
+  /** Ollama server URL (default: http://localhost:11434) */
+  ollamaUrl: z.string().optional(),
+  /** Ollama model name (default: nomic-embed-text) */
+  ollamaModel: z.string().optional(),
+})
+
+export const OpenMemoryInjectionConfigSchema = z.object({
+  /** Enable auto-injection on session start (default: false - use skill instead) */
+  enabled: z.boolean().optional(),
+  /** Injection mode: 'minimal' (current_state only) or 'full' (all types) */
+  mode: z.enum(["minimal", "full"]).optional(),
+  /** Max user memories to inject (default: 3) */
+  maxUserMemories: z.number().min(0).max(20).optional(),
+  /** Max project memories to inject (default: 5) */
+  maxProjectMemories: z.number().min(0).max(50).optional(),
+})
+
+export const OpenMemoryCompactionConfigSchema = z.object({
+  /** Enable memory integration with compaction (default: true) */
+  enabled: z.boolean().optional(),
+  /** Save session summaries to memory (default: true) */
+  saveSessionSummary: z.boolean().optional(),
+  /** Enable session-idle summarization (default: true) */
+  summarizeOnIdle: z.boolean().optional(),
+  /** Model for summarization (default: anthropic/claude-haiku-4-5) */
+  summaryModel: z.string().optional(),
+  /** Minimum exchanges before summarizing (default: 3) */
+  minExchangesForSummary: z.number().min(1).max(50).optional(),
+  /** Debounce ms before idle summary (default: 5000) */
+  idleDebounceMs: z.number().min(1000).max(60000).optional(),
+  /** Tool calls for Tier 1 quick summary (default: 20) */
+  tier1ToolCalls: z.number().min(5).max(100).optional(),
+  /** Tool calls for Tier 2 full summary (default: 50) */
+  tier2ToolCalls: z.number().min(10).max(200).optional(),
+  /** Dedup window in ms - skip same-tier summaries within this window (default: 1800000 / 30 min) */
+  dedupWindowMs: z.number().min(60000).max(3600000).optional(),
+})
+
+export const OpenMemoryKeywordConfigSchema = z.object({
+  /** Enable keyword detection for "remember" patterns (default: true) */
+  enabled: z.boolean().optional(),
+  /** Custom keyword patterns to detect (regex-compatible strings) */
+  customPatterns: z.array(z.string()).optional(),
+})
+
+export const OpenMemoryConfigSchema = z.object({
+  /** Enable OpenMemory integration (default: false - opt-in) */
+  enabled: z.boolean().optional(),
+  /** Path to SQLite database (default: ~/.config/opencode/openmemory.sqlite) */
+  dbPath: z.string().optional(),
+  /** Memory tier: hybrid, fast, smart, or deep (default: hybrid) */
+  tier: z.enum(["hybrid", "fast", "smart", "deep"]).optional(),
+  /** Embedding configuration */
+  embeddings: OpenMemoryEmbeddingsConfigSchema.optional(),
+  /** Context injection configuration */
+  injection: OpenMemoryInjectionConfigSchema.optional(),
+  /** Compaction integration configuration */
+  compaction: OpenMemoryCompactionConfigSchema.optional(),
+  /** Keyword detection configuration */
+  keywords: OpenMemoryKeywordConfigSchema.optional(),
+})
+
 export const OhMyOpenCodeConfigSchema = z.object({
   $schema: z.string().optional(),
   disabled_mcps: z.array(AnyMcpNameSchema).optional(),
@@ -261,6 +334,7 @@ export const OhMyOpenCodeConfigSchema = z.object({
   ralph_loop: RalphLoopConfigSchema.optional(),
   background_task: BackgroundTaskConfigSchema.optional(),
   notification: NotificationConfigSchema.optional(),
+  openmemory: OpenMemoryConfigSchema.optional(),
 })
 
 export type OhMyOpenCodeConfig = z.infer<typeof OhMyOpenCodeConfigSchema>
@@ -279,5 +353,10 @@ export type SkillsConfig = z.infer<typeof SkillsConfigSchema>
 export type SkillDefinition = z.infer<typeof SkillDefinitionSchema>
 export type RalphLoopConfig = z.infer<typeof RalphLoopConfigSchema>
 export type NotificationConfig = z.infer<typeof NotificationConfigSchema>
+export type OpenMemoryConfig = z.infer<typeof OpenMemoryConfigSchema>
+export type OpenMemoryEmbeddingsConfig = z.infer<typeof OpenMemoryEmbeddingsConfigSchema>
+export type OpenMemoryInjectionConfig = z.infer<typeof OpenMemoryInjectionConfigSchema>
+export type OpenMemoryCompactionConfig = z.infer<typeof OpenMemoryCompactionConfigSchema>
+export type OpenMemoryKeywordConfig = z.infer<typeof OpenMemoryKeywordConfigSchema>
 
 export { AnyMcpNameSchema, type AnyMcpName, McpNameSchema, type McpName } from "../mcp/types"
