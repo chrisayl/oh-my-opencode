@@ -659,6 +659,11 @@ If you see errors like `Could not locate the bindings file` or `undefined is not
    # Or copy pre-built binding from another location
    ```
 
+4. **Debug logs**: Check `$TMPDIR/oh-my-opencode.log` for detailed error messages:
+   ```bash
+   tail -f $TMPDIR/oh-my-opencode.log
+   ```
+
 #### Context Is All You Need
 - **Directory AGENTS.md / README.md Injector**: Auto-injects `AGENTS.md` and `README.md` when reading files. Walks from file directory to project root, collecting **all** `AGENTS.md` files along the path. Supports nested directory-specific instructions:
   ```
