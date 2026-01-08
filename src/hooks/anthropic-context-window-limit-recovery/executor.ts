@@ -267,6 +267,8 @@ async function fixEmptyMessages(
   return fixed;
 }
 
+export type BeforeSummarizeCallback = (sessionID: string) => Promise<void> | void
+
 export async function executeCompact(
   sessionID: string,
   msg: Record<string, unknown>,
@@ -276,6 +278,7 @@ export async function executeCompact(
   directory: string,
   experimental?: ExperimentalConfig,
   dcpForCompaction?: boolean,
+  onBeforeSummarize?: BeforeSummarizeCallback,
 ): Promise<void> {
   if (autoCompactState.compactionInProgress.has(sessionID)) {
     await (client as Client).tui
@@ -450,6 +453,7 @@ export async function executeCompact(
               directory,
               experimental,
               dcpForCompaction,
+              onBeforeSummarize,
             );
           }, 500);
           return;
@@ -485,6 +489,10 @@ export async function executeCompact(
       if (providerID && modelID) {
         try {
           sanitizeEmptyMessagesBeforeSummarize(sessionID);
+
+          if (onBeforeSummarize) {
+            await onBeforeSummarize(sessionID);
+          }
 
           await (client as Client).tui
             .showToast({
@@ -528,6 +536,7 @@ export async function executeCompact(
               directory,
               experimental,
               dcpForCompaction,
+              onBeforeSummarize,
             );
           }, cappedDelay);
           return;

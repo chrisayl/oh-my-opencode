@@ -5,9 +5,12 @@ import { parseAnthropicTokenLimitError } from "./parser"
 import { executeCompact, getLastAssistant } from "./executor"
 import { log } from "../../shared/logger"
 
+export type BeforeSummarizeCallback = (sessionID: string) => Promise<void> | void
+
 export interface AnthropicContextWindowLimitRecoveryOptions {
   experimental?: ExperimentalConfig
   dcpForCompaction?: boolean
+  onBeforeSummarize?: BeforeSummarizeCallback
 }
 
 function createRecoveryState(): AutoCompactState {
@@ -26,6 +29,7 @@ export function createAnthropicContextWindowLimitRecoveryHook(ctx: PluginInput, 
   const autoCompactState = createRecoveryState()
   const experimental = options?.experimental
   const dcpForCompaction = options?.dcpForCompaction
+  const onBeforeSummarize = options?.onBeforeSummarize
 
   const eventHandler = async ({ event }: { event: { type: string; properties?: unknown } }) => {
     const props = event.properties as Record<string, unknown> | undefined
@@ -82,7 +86,8 @@ export function createAnthropicContextWindowLimitRecoveryHook(ctx: PluginInput, 
             ctx.client,
             ctx.directory,
             experimental,
-            dcpForCompaction
+            dcpForCompaction,
+            onBeforeSummarize
           )
         }, 300)
       }
@@ -142,7 +147,8 @@ export function createAnthropicContextWindowLimitRecoveryHook(ctx: PluginInput, 
         ctx.client,
         ctx.directory,
         experimental,
-        dcpForCompaction
+        dcpForCompaction,
+        onBeforeSummarize
       )
     }
   }
