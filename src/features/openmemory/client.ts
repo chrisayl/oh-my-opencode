@@ -70,12 +70,32 @@ export function createOpenMemoryClient(
   }
 
   // Lazy load Memory class to avoid initialization until needed
-  let MemoryClass: typeof import("openmemory-js").Memory | null = null
+  // IMPORTANT: Import from openmemory-js/dist/core/memory directly to avoid
+  // triggering the server startup that happens when importing from main entry point
+  let MemoryClass: typeof import("openmemory-js/dist/core/memory").Memory | null = null
 
-  const getMemoryClass = async () => {
+  async function withSuppressedConsole<T>(fn: () => Promise<T>): Promise<T> {
+    const originalConsoleError = console.error
+    const originalConsoleLog = console.log
+    console.error = () => {}
+    console.log = () => {}
+    try {
+      return await fn()
+    } finally {
+      console.error = originalConsoleError
+      console.log = originalConsoleLog
+    }
+  }
+
+  const getMemoryClass = async (): Promise<typeof import("openmemory-js/dist/core/memory").Memory> => {
     if (!MemoryClass) {
-      const module = await import("openmemory-js")
-      MemoryClass = module.Memory
+      await withSuppressedConsole(async () => {
+        const module = await import("openmemory-js/dist/core/memory")
+        MemoryClass = module.Memory
+      })
+    }
+    if (!MemoryClass) {
+      throw new Error("Failed to load openmemory-js Memory class")
     }
     return MemoryClass
   }
@@ -94,17 +114,19 @@ export function createOpenMemoryClient(
       filterType?: MemoryType
     ): Promise<MemoryResult[]> {
       try {
-        const Memory = await getMemoryClass()
-        const mem = new Memory(userId)
-        const results = (await mem.search(query, { limit: limit * 2 })) as MemoryResult[]
+        return await withSuppressedConsole(async () => {
+          const Memory = await getMemoryClass()
+          const mem = new Memory(userId)
+          const results = (await mem.search(query, { limit: limit * 2 })) as MemoryResult[]
 
-        if (filterType) {
-          const filtered = results.filter((r) =>
-            r.tags?.includes(`type:${filterType}`)
-          )
-          return filtered.slice(0, limit)
-        }
-        return results.slice(0, limit)
+          if (filterType) {
+            const filtered = results.filter((r) =>
+              r.tags?.includes(`type:${filterType}`)
+            )
+            return filtered.slice(0, limit)
+          }
+          return results.slice(0, limit)
+        })
       } catch (error) {
         log("[openmemory] Search failed", { error: String(error), userId })
         return []
@@ -117,15 +139,17 @@ export function createOpenMemoryClient(
       metadata?: StructuredMemoryMetadata
     ): Promise<AddMemoryResult> {
       try {
-        const Memory = await getMemoryClass()
-        const mem = new Memory(userId)
-        const tags = metadata ? buildMemoryTags(metadata) : []
-        const result = await mem.add(content, { tags })
+        const result = await withSuppressedConsole(async () => {
+          const Memory = await getMemoryClass()
+          const mem = new Memory(userId)
+          const tags = metadata ? buildMemoryTags(metadata) : []
+          return await mem.add(content, { tags })
+        })
         log("[openmemory] Memory added", {
           userId,
           type: metadata?.type,
           tier: metadata?.tier,
-          tags,
+          tags: metadata ? buildMemoryTags(metadata) : [],
         })
         return result as AddMemoryResult
       } catch (error) {
@@ -140,17 +164,19 @@ export function createOpenMemoryClient(
       filterType?: MemoryType
     ): Promise<MemoryResult[]> {
       try {
-        const Memory = await getMemoryClass()
-        const mem = new Memory(userId)
-        const results = (await mem.search("", { limit: limit * 2 })) as MemoryResult[]
+        return await withSuppressedConsole(async () => {
+          const Memory = await getMemoryClass()
+          const mem = new Memory(userId)
+          const results = (await mem.search("", { limit: limit * 2 })) as MemoryResult[]
 
-        if (filterType) {
-          const filtered = results.filter((r) =>
-            r.tags?.includes(`type:${filterType}`)
-          )
-          return filtered.slice(0, limit)
-        }
-        return results.slice(0, limit)
+          if (filterType) {
+            const filtered = results.filter((r) =>
+              r.tags?.includes(`type:${filterType}`)
+            )
+            return filtered.slice(0, limit)
+          }
+          return results.slice(0, limit)
+        })
       } catch (error) {
         log("[openmemory] List failed", { error: String(error), userId })
         return []
@@ -163,10 +189,12 @@ export function createOpenMemoryClient(
       value: string
     ): Promise<void> {
       try {
-        const Memory = await getMemoryClass()
-        const mem = new Memory(userId)
-        await mem.add(`User preference: ${key} = ${value}`, {
-          tags: ["preference", key],
+        await withSuppressedConsole(async () => {
+          const Memory = await getMemoryClass()
+          const mem = new Memory(userId)
+          await mem.add(`User preference: ${key} = ${value}`, {
+            tags: ["preference", key],
+          })
         })
         log("[openmemory] Preference stored", { userId, key })
       } catch (error) {
@@ -179,19 +207,20 @@ export function createOpenMemoryClient(
       key: string
     ): Promise<string | undefined> {
       try {
-        const Memory = await getMemoryClass()
-        const mem = new Memory(userId)
-        const results = await mem.search(`preference ${key}`, { limit: 5 })
-        // Find the most recent preference matching this key
-        for (const result of results as MemoryResult[]) {
-          const match = result.content?.match(
-            new RegExp(`${key}\\s*=\\s*(.+)$`, "i")
-          )
-          if (match) {
-            return match[1].trim()
+        return await withSuppressedConsole(async () => {
+          const Memory = await getMemoryClass()
+          const mem = new Memory(userId)
+          const results = await mem.search(`preference ${key}`, { limit: 5 })
+          for (const result of results as MemoryResult[]) {
+            const match = result.content?.match(
+              new RegExp(`${key}\\s*=\\s*(.+)$`, "i")
+            )
+            if (match) {
+              return match[1].trim()
+            }
           }
-        }
-        return undefined
+          return undefined
+        })
       } catch (error) {
         log("[openmemory] Get preference failed", { error: String(error) })
         return undefined

@@ -638,6 +638,27 @@ Search memories for database configuration
 
 **Storage:** SQLite database at `~/.config/opencode/openmemory.sqlite` (configurable via `openmemory.dbPath`).
 
+**Troubleshooting:**
+
+If you see errors like `Could not locate the bindings file` or `undefined is not a constructor`:
+
+1. **For npm users** (plugin: `"oh-my-opencode"`): Should work out of the box. If not, try:
+   ```bash
+   cd ~/.config/opencode && npm install openmemory-js
+   ```
+
+2. **For local development** (plugin: `"/path/to/oh-my-opencode/dist/index.js"`): The sqlite3 native bindings need to be in OpenCode's module path:
+   ```bash
+   cd ~/.config/opencode && npm install openmemory-js
+   ```
+
+3. **Python/distutils errors during install**: Your Python may be missing distutils. Install it or use a pre-built binary:
+   ```bash
+   # macOS
+   brew install python-setuptools
+   # Or copy pre-built binding from another location
+   ```
+
 #### Context Is All You Need
 - **Directory AGENTS.md / README.md Injector**: Auto-injects `AGENTS.md` and `README.md` when reading files. Walks from file directory to project root, collecting **all** `AGENTS.md` files along the path. Supports nested directory-specific instructions:
   ```
