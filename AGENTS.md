@@ -1,12 +1,127 @@
 # PROJECT KNOWLEDGE BASE
 
-**Generated:** 2026-01-02T22:41:22+09:00
-**Commit:** d0694e5
-**Branch:** dev
-
-## OVERVIEW
-
 OpenCode plugin: multi-model agent orchestration (Claude Opus 4.5, GPT-5.2, Gemini 3, Grok), 11 LSP tools, AST-Grep, Claude Code compatibility layer. "oh-my-zsh" for OpenCode.
+
+## COMMANDS
+
+```bash
+bun run typecheck           # Type check
+bun run build               # ESM + declarations + schema
+bun run rebuild             # Clean + Build
+bun test                    # Run ALL tests (380+)
+bun test src/path/file.test.ts              # Run single test file
+bun test --test-name-pattern "pattern"      # Filter by test name
+bun test src/hooks/                         # Run tests in directory
+```
+
+## CODE STYLE
+
+### Imports
+```typescript
+// 1. Bun/Node built-ins
+import { spawn, type Subprocess } from "bun"
+import { readFileSync } from "fs"
+import { extname, resolve } from "path"
+
+// 2. External packages (alphabetical)
+import { z } from "zod"
+
+// 3. Internal absolute imports
+import type { BackgroundManager } from "../features/background-agent"
+import { createTodoContinuationEnforcer } from "./todo-continuation-enforcer"
+
+// 4. Types use `import type` when only importing types
+import type { Diagnostic, ResolvedServer } from "./types"
+```
+
+### Naming Conventions
+| Element | Convention | Example |
+|---------|------------|---------|
+| Directories | kebab-case | `background-agent/`, `todo-continuation-enforcer/` |
+| Files | kebab-case | `config-manager.ts`, `utils.test.ts` |
+| Functions | camelCase | `createBuiltinAgents()`, `getLanguageId()` |
+| Factory functions | `createXXX` prefix | `createTodoContinuationEnforcer()`, `createMyHook()` |
+| Classes | PascalCase | `LSPServerManager`, `LSPClient` |
+| Interfaces/Types | PascalCase | `ManagedClient`, `ResolvedServer` |
+| Constants | UPPER_SNAKE_CASE | `IDLE_TIMEOUT`, `DEFAULT_MODEL` |
+| Private class members | prefix with `private` | `private clients`, `private cleanupInterval` |
+
+### TypeScript Strict Mode
+```typescript
+// tsconfig.json enforces strict: true
+// NEVER use:
+as any           // Type assertion to any
+@ts-ignore       // Suppressing errors  
+@ts-expect-error // Expecting errors
+!                // Non-null assertion (prefer optional chaining)
+
+// PREFER:
+?.               // Optional chaining
+??               // Nullish coalescing
+unknown          // Over any when type is unknown
+```
+
+### Error Handling
+```typescript
+// Empty catch blocks are forbidden. Always handle or log:
+try {
+  managed.client.stop()
+} catch (error) {
+  // Swallow intentionally on cleanup - document why
+}
+
+// Prefer early returns for guards:
+if (!managed) return
+if (!client.isAlive()) return
+
+// Async error handling - always await and handle:
+async function doWork(): Promise<void> {
+  try {
+    await riskyOperation()
+  } catch (error) {
+    // Handle or rethrow with context
+    throw new Error(`Failed to do work: ${error}`)
+  }
+}
+```
+
+### Testing Style (BDD)
+```typescript
+import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+
+describe("component-name", () => {
+  // Setup
+  beforeEach(() => { /* reset state */ })
+  afterEach(() => { /* cleanup */ })
+
+  test("should do X when Y", async () => {
+    // #given - setup preconditions
+    const sessionID = "main-123"
+    setMainSession(sessionID)
+
+    // #when - execute action
+    await hook.handler({
+      event: { type: "session.idle", properties: { sessionID } },
+    })
+
+    // #then - verify outcome
+    expect(promptCalls.length).toBe(1)
+    expect(promptCalls[0].text).toContain("TODO CONTINUATION")
+  })
+})
+```
+
+### Module Exports
+```typescript
+// Barrel pattern in index.ts - re-export everything:
+export * from "./types"
+export * from "./constants"
+export { createMyTool } from "./tools"
+
+// Named exports preferred over default exports
+export const myAgent: AgentConfig = { ... }  // Good
+export default myAgent                        // Avoid
+```
 
 ## STRUCTURE
 
@@ -22,72 +137,42 @@ oh-my-opencode/
 │   ├── cli/           # CLI installer, doctor - see src/cli/AGENTS.md
 │   ├── mcp/           # MCP configs: context7, grep_app
 │   ├── config/        # Zod schema, TypeScript types
-│   └── index.ts       # Main plugin entry (464 lines)
+│   └── index.ts       # Main plugin entry
 ├── script/            # build-schema.ts, publish.ts, generate-changelog.ts
 └── dist/              # Build output (ESM + .d.ts)
 ```
 
-## WHERE TO LOOK
+## TDD (MANDATORY)
 
-| Task | Location | Notes |
-|------|----------|-------|
-| Add agent | `src/agents/` | Create .ts, add to builtinAgents, update types.ts |
-| Add hook | `src/hooks/` | Dir with createXXXHook(), export from index.ts |
-| Add tool | `src/tools/` | Dir with constants/types/tools.ts, add to builtinTools |
-| Add MCP | `src/mcp/` | Create config, add to index.ts |
-| Add skill | `src/features/builtin-skills/` | Dir with SKILL.md |
-| Config schema | `src/config/schema.ts` | Run `bun run build:schema` after |
-| Claude Code compat | `src/features/claude-code-*-loader/` | Command, skill, agent, mcp loaders |
-
-## TDD (Test-Driven Development)
-
-**MANDATORY for new features and bug fixes.** Follow RED-GREEN-REFACTOR:
-
-```
-1. RED    - Write failing test first (test MUST fail)
-2. GREEN  - Write MINIMAL code to pass (nothing more)
-3. REFACTOR - Clean up while tests stay GREEN
-4. REPEAT - Next test case
-```
+Follow RED-GREEN-REFACTOR for new features and bug fixes:
 
 | Phase | Action | Verification |
 |-------|--------|--------------|
-| **RED** | Write test describing expected behavior | `bun test` → FAIL (expected) |
-| **GREEN** | Implement minimum code to pass | `bun test` → PASS |
-| **REFACTOR** | Improve code quality, remove duplication | `bun test` → PASS (must stay green) |
+| **RED** | Write failing test first | `bun test path/file.test.ts` → FAIL |
+| **GREEN** | Write MINIMAL code to pass | `bun test path/file.test.ts` → PASS |
+| **REFACTOR** | Clean up, tests stay green | `bun test path/file.test.ts` → PASS |
 
-**Rules:**
-- NEVER write implementation before test
-- NEVER delete failing tests to "pass" - fix the code
-- One test at a time - don't batch
-- Test file naming: `*.test.ts` alongside source
-
-## CONVENTIONS
-
-- **Bun only**: `bun run`, `bun test`, `bunx` (NEVER npm/npx)
-- **Types**: bun-types (not @types/node)
-- **Build**: `bun build` (ESM) + `tsc --emitDeclarationOnly`
-- **Exports**: Barrel pattern in index.ts; explicit named exports for tools/hooks
-- **Naming**: kebab-case directories, createXXXHook/createXXXTool factories
-- **Testing**: BDD comments `#given`, `#when`, `#then` (same as AAA); TDD workflow (RED-GREEN-REFACTOR)
-- **Temperature**: 0.1 for code agents, max 0.3
+- Test files: `*.test.ts` alongside source
+- NEVER delete failing tests - fix the code
+- One test at a time, don't batch
 
 ## ANTI-PATTERNS
 
 | Category | Forbidden |
 |----------|-----------|
 | Type Safety | `as any`, `@ts-ignore`, `@ts-expect-error` |
-| Package Manager | npm, yarn, npx |
-| File Ops | Bash mkdir/touch/rm for code file creation |
+| Package Manager | npm, yarn, npx (use bun only) |
+| File Ops | Bash mkdir/touch/rm for code files |
 | Publishing | Direct `bun publish`, local version bump |
-| Agent Behavior | High temp (>0.3), broad tool access, sequential agent calls |
+| Agent Behavior | High temp (>0.3), broad tool access |
 | Hooks | Heavy PreToolUse logic, blocking without reason |
-| Year | 2024 in code/prompts (use current year) |
+| Error Handling | Empty catch blocks `catch(e) {}` |
+| Exports | Default exports (prefer named) |
 
 ## AGENT MODELS
 
 | Agent | Default Model | Purpose |
-|-------|-------|---------|
+|-------|---------------|---------|
 | Sisyphus | anthropic/claude-opus-4-5 | Primary orchestrator |
 | oracle | openai/gpt-5.2 | Strategy, code review |
 | librarian | anthropic/claude-sonnet-4-5 | Docs, OSS research |
@@ -95,15 +180,6 @@ oh-my-opencode/
 | frontend-ui-ux-engineer | google/gemini-3-pro-preview | UI generation |
 | document-writer | google/gemini-3-pro-preview | Technical docs |
 | multimodal-looker | google/gemini-3-flash | PDF/image analysis |
-
-## COMMANDS
-
-```bash
-bun run typecheck      # Type check
-bun run build          # ESM + declarations + schema
-bun run rebuild        # Clean + Build
-bun test               # Run tests (380+)
-```
 
 ## DEPLOYMENT
 
@@ -113,23 +189,10 @@ bun test               # Run tests (380+)
 2. Commit & push to dev
 3. Trigger: `gh workflow run publish -f bump=patch|minor|major`
 
-CI auto-commits schema changes on master, maintains rolling `next` draft release on dev.
-
-## COMPLEXITY HOTSPOTS
-
-| File | Lines | Description |
-|------|-------|-------------|
-| `src/index.ts` | 464 | Main plugin, all hook/tool init |
-| `src/cli/config-manager.ts` | 669 | JSONC parsing, env detection |
-| `src/auth/antigravity/fetch.ts` | 621 | Token refresh, URL rewriting |
-| `src/tools/lsp/client.ts` | 611 | LSP protocol, JSON-RPC |
-| `src/hooks/anthropic-context-window-limit-recovery/executor.ts` | 564 | Multi-stage recovery |
-| `src/agents/sisyphus.ts` | 504 | Orchestrator prompt |
-
 ## NOTES
 
 - **OpenCode**: Requires >= 1.0.150
-- **Config**: `~/.config/opencode/oh-my-opencode.json` or `.opencode/oh-my-opencode.json`
+- **Bun only**: `bun run`, `bun test`, `bunx` (NEVER npm/npx)
+- **Types**: bun-types (not @types/node)
 - **JSONC**: Config files support comments and trailing commas
-- **Claude Code**: Full compat layer for settings.json hooks, commands, skills, agents, MCPs
-- **Skill MCP**: Skills can embed MCP server configs in YAML frontmatter
+- **Temperature**: 0.1 for code agents, max 0.3

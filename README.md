@@ -565,6 +565,79 @@ Tools to navigate and search your OpenCode session history:
 
 These tools enable agents to reference previous conversations and maintain continuity across sessions.
 
+#### OpenMemory: Persistent Memory Across Sessions
+
+Give your agents long-term memory that persists across sessions and projects. Powered by [OpenMemory](https://github.com/CaviraOSS/OpenMemory) embedded SDK—no separate server required.
+
+**How It Works:**
+
+1. **Tiered Summarization**: Sessions are automatically summarized at natural breakpoints:
+   - **QUICK** (~20 tool calls): Brief progress snapshot
+   - **FULL** (~50 tool calls or compaction): Full summary with decisions
+   - **ARCHIVE** (session idle): Comprehensive session summary
+
+2. **Structured Memory Types**: Each summary extracts and stores:
+   - `session_summary` - What was accomplished
+   - `decision` - Technical decisions with reasoning
+   - `current_state` - What's actively being worked on
+   - `landmark` - Important code patterns
+
+3. **On-Demand Search**: Instead of injecting context at session start (which wastes tokens), agents search memory when relevant using the `remembering-sessions` skill.
+
+**Enable in `oh-my-opencode.json`:**
+
+```json
+{
+  "openmemory": {
+    "enabled": true,
+    "tier": "hybrid",
+    "embeddings": {
+      "provider": "openai"
+    }
+  }
+}
+```
+
+**Embedding Providers:**
+- `openai`: Best quality (uses `OPENAI_API_KEY` env var)
+- `gemini`: Google embeddings (uses `GEMINI_API_KEY`)
+- `ollama`: Local embeddings (requires Ollama running)
+- `synthetic`: Keyword-based, zero API calls (offline mode)
+
+**When Agents Search Memory:**
+- User asks "how should I..." or "what's the best approach..."
+- Agent is stuck on a problem
+- User references past work: "why did we...", "do you remember..."
+- Making architecture decisions
+
+**Explicit Storage:**
+```
+Remember that I prefer TypeScript over JavaScript
+Save this: the API endpoint is /api/v2/users
+```
+
+**Explicit Search:**
+```
+What do you remember about my coding preferences?
+Search memories for database configuration
+```
+
+**Configuration Options:**
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `openmemory.enabled` | `false` | Enable OpenMemory integration |
+| `openmemory.tier` | `hybrid` | Memory tier: `hybrid`, `fast`, `smart`, `deep` |
+| `openmemory.embeddings.provider` | `openai` | Embedding provider |
+| `openmemory.compaction.tier1ToolCalls` | `20` | Tool calls for QUICK summary |
+| `openmemory.compaction.tier2ToolCalls` | `50` | Tool calls for FULL summary |
+| `openmemory.compaction.summarizeOnIdle` | `true` | Generate ARCHIVE on session idle |
+| `openmemory.compaction.summaryModel` | `anthropic/claude-haiku-4-5` | Model for summarization |
+| `openmemory.injection.enabled` | `false` | Auto-inject context on session start |
+| `openmemory.injection.mode` | `minimal` | Injection mode: `minimal` or `full` |
+
+**Storage:** SQLite database at `~/.config/opencode/openmemory.sqlite` (configurable via `openmemory.dbPath`).
+
 #### Context Is All You Need
 - **Directory AGENTS.md / README.md Injector**: Auto-injects `AGENTS.md` and `README.md` when reading files. Walks from file directory to project root, collecting **all** `AGENTS.md` files along the path. Supports nested directory-specific instructions:
   ```
