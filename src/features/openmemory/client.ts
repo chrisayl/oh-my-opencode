@@ -74,11 +74,15 @@ export function createOpenMemoryClient(
   // triggering the server startup that happens when importing from main entry point
   let MemoryClass: typeof import("openmemory-js/dist/core/memory").Memory | null = null
 
-  async function withSuppressedConsole<T>(fn: () => Promise<T>): Promise<T> {
+  async function withRedirectedConsole<T>(fn: () => Promise<T>): Promise<T> {
     const originalConsoleError = console.error
     const originalConsoleLog = console.log
-    console.error = () => {}
-    console.log = () => {}
+    console.error = (...args: unknown[]) => {
+      log("[openmemory-js]", args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" "))
+    }
+    console.log = (...args: unknown[]) => {
+      log("[openmemory-js]", args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" "))
+    }
     try {
       return await fn()
     } finally {
@@ -89,7 +93,7 @@ export function createOpenMemoryClient(
 
   const getMemoryClass = async (): Promise<typeof import("openmemory-js/dist/core/memory").Memory> => {
     if (!MemoryClass) {
-      await withSuppressedConsole(async () => {
+      await withRedirectedConsole(async () => {
         const module = await import("openmemory-js/dist/core/memory")
         MemoryClass = module.Memory
       })
@@ -114,7 +118,7 @@ export function createOpenMemoryClient(
       filterType?: MemoryType
     ): Promise<MemoryResult[]> {
       try {
-        return await withSuppressedConsole(async () => {
+        return await withRedirectedConsole(async () => {
           const Memory = await getMemoryClass()
           const mem = new Memory(userId)
           const results = (await mem.search(query, { limit: limit * 2 })) as MemoryResult[]
@@ -139,7 +143,7 @@ export function createOpenMemoryClient(
       metadata?: StructuredMemoryMetadata
     ): Promise<AddMemoryResult> {
       try {
-        const result = await withSuppressedConsole(async () => {
+        const result = await withRedirectedConsole(async () => {
           const Memory = await getMemoryClass()
           const mem = new Memory(userId)
           const tags = metadata ? buildMemoryTags(metadata) : []
@@ -164,7 +168,7 @@ export function createOpenMemoryClient(
       filterType?: MemoryType
     ): Promise<MemoryResult[]> {
       try {
-        return await withSuppressedConsole(async () => {
+        return await withRedirectedConsole(async () => {
           const Memory = await getMemoryClass()
           const mem = new Memory(userId)
           const results = (await mem.search("", { limit: limit * 2 })) as MemoryResult[]
@@ -189,7 +193,7 @@ export function createOpenMemoryClient(
       value: string
     ): Promise<void> {
       try {
-        await withSuppressedConsole(async () => {
+        await withRedirectedConsole(async () => {
           const Memory = await getMemoryClass()
           const mem = new Memory(userId)
           await mem.add(`User preference: ${key} = ${value}`, {
@@ -207,7 +211,7 @@ export function createOpenMemoryClient(
       key: string
     ): Promise<string | undefined> {
       try {
-        return await withSuppressedConsole(async () => {
+        return await withRedirectedConsole(async () => {
           const Memory = await getMemoryClass()
           const mem = new Memory(userId)
           const results = await mem.search(`preference ${key}`, { limit: 5 })
