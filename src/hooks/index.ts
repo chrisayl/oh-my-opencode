@@ -25,3 +25,5 @@ export { createThinkingBlockValidatorHook } from "./thinking-block-validator";
 export { createRalphLoopHook, type RalphLoopHook } from "./ralph-loop";
 export { createAutoSlashCommandHook } from "./auto-slash-command";
 export { createEditErrorRecoveryHook } from "./edit-error-recovery";
+export { createOpenMemoryContextInjectorHook, type OpenMemoryContextInjectorOptions } from "./openmemory-context-injector";
+export { createOpenMemoryKeywordDetectorHook, MEMORY_KEYWORDS, MEMORY_NUDGE_MESSAGE } from "./openmemory-keyword-detector";
